@@ -176,8 +176,8 @@ const leer = (): Vorschlag => ({
   ingredients: [], steps: [], tips: [], source: "", imageUrl: null,
 });
 
-const ZUTATEN = /^(zutaten|ingredients|einkaufsliste|du brauchst)\b/i;
-const SCHRITTE = /^(zubereitung|anleitung|so geht'?s|schritte|instructions|directions|method|preparation)/i;
+const ZUTATEN = /^(zutaten|ingredients?|ingredienti|ingrédients|ingredientes|einkaufsliste|du brauchst|інгредієнти|ингредиенты)(?![\p{L}])/iu;
+const SCHRITTE = /^(zubereitung|anleitung|so geht'?s|schritte|instructions|directions|method|preparation|preparazione|préparation|preparación|приготування|приготовление)/i;
 const TIPPS = /^(tipps?|hinweise?|notes?|tips?)\b/i;
 const ZEIT = /(\d+(?:[.,]\d+)?)\s*(min(?:uten)?|std\.?|stunden?|h)\b/i;
 const PORT = /(\d+)\s*(portionen|personen|servings|stück)\b/i;
@@ -257,11 +257,18 @@ export function dauerLesbar(iso: unknown): string {
   return [m[1] && `${Number(m[1])} Std`, m[2] && Number(m[2]) > 0 && `${Number(m[2])} Min`].filter(Boolean).join(" ");
 }
 
+/** HTML-Zeichen (&amp;, &#39;, &#x42f; …) in Text. &amp; zuletzt, sonst würde aus „&amp;lt;“ ein „<“. */
+export function entitiesLesen(s: string): string {
+  const zeichen = (n: number) => (Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => zeichen(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => zeichen(parseInt(d, 10)))
+    .replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
 const html2text = (s: unknown) =>
-  String(s ?? "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+  entitiesLesen(String(s ?? "").replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ").trim();
 
 function schritteAus(ins: unknown): string[] {
@@ -375,20 +382,47 @@ export async function sicherLaden(url: string, maxBytes: number, accept = "text/
   throw new Error("Zu viele Weiterleitungen.");
 }
 
-/** Link → Formularfelder. Instagram/TikTok liefern ohne Anmeldung kein Rezept, dann bleibt nur der Text. */
-export async function rezeptAusLink(url: string): Promise<Vorschlag> {
-  const { body, url: final } = await sicherLaden(url, 3 * 1024 * 1024);
-  const html = body.toString("utf-8");
+/**
+ * Instagram legt die Bildunterschrift (dort steht meist das Rezept) in og:description:
+ * „30K likes, 99 comments - konto on November 24, 2026: "Text…"“. Gibt den Text mit Zeilen zurück.
+ */
+export function instagramText(desc: string): string {
+  const t = desc.replace(/^[\s\S]*?\son [A-Z][a-z]+ \d{1,2}, \d{4}:\s*/, "").trim();
+  return t.replace(/^["“]/, "").replace(/["”]\.?\s*$/, "").trim();
+}
+
+/** Seite (HTML) → Formularfelder. Ohne Netz testbar. */
+export function vorschlagAusSeite(html: string, final: string): Vorschlag {
   const v = rezeptAusHtml(html, final);
   if (v && (v.ingredients.length || v.steps.length)) return v;
   // Kein schema.org-Rezept: Titel und Beschreibung aus den Meta-Angaben, Rest füllt man selbst
-  const meta = (p: string) =>
-    html2text(html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]+content=["']([^"']*)["']`, "i"))?.[1] ?? "");
+  const metaRoh = (p: string) =>
+    html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]+content=["']([^"']*)["']`, "i"))?.[1]
+    ?? html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${p}["']`, "i"))?.[1] ?? "";
+  const meta = (p: string) => html2text(metaRoh(p));
+  const bild = entitiesLesen(metaRoh("og:image")) || null;
+  if (/(^|\.)instagram\.com$/i.test(new URL(final).hostname)) {
+    const text = instagramText(entitiesLesen(metaRoh("og:description")));
+    if (text) {
+      const t = rezeptAusText(text);
+      // Erste Zeile zu lang für einen Titel: bis zum ersten Satzende bzw. Wortgrenze kürzen
+      const erste = text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+      const satz = erste.split(/(?<=[.!?])\s/)[0];
+      const kurz = satz.length <= 90 ? satz : satz.slice(0, 90).replace(/\s+\S*$/, "") + " …";
+      return { ...t, name: (t.name || kurz).slice(0, 120), source: final, imageUrl: bild };
+    }
+  }
   return {
     ...leer(),
     name: (meta("og:title") || html2text(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])).slice(0, 120),
     description: meta("og:description").slice(0, 400),
     source: final,
-    imageUrl: meta("og:image") || null,
+    imageUrl: bild,
   };
+}
+
+/** Link → Formularfelder. Instagram/TikTok liefern ohne Anmeldung kein Rezept, dann bleibt nur der Text. */
+export async function rezeptAusLink(url: string): Promise<Vorschlag> {
+  const { body, url: final } = await sicherLaden(url, 3 * 1024 * 1024);
+  return vorschlagAusSeite(body.toString("utf-8"), final);
 }

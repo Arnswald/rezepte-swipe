@@ -16,7 +16,7 @@
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { RECIPE_SOURCE } from "@/lib/recipes";
-import { denyForeignGuest, resolveGuestId } from "@/lib/session";
+import { denyForeignGuest, nichtAngemeldet, resolveGuestId } from "@/lib/session";
 import {
   eigeneFuer, eigenesAusblenden, eigenesSpeichern, pruefeEigene, rezeptAusLink, rezeptAusText, sicherLaden,
 } from "@/lib/eigeneRezepte";
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
     const denied = denyForeignGuest(req, bodyGuest);
     if (denied) return denied;
     const guestId = resolveGuestId(req, bodyGuest);
-    if (!guestId) return fehler("Nicht angemeldet.", 401);
+    if (!guestId) return nichtAngemeldet();
     if (zuViele(`s:${guestId}`, 40)) return fehler("Das waren viele Änderungen. Bitte später nochmal.", 429);
 
     const p = pruefeEigene({
@@ -117,7 +117,7 @@ export async function POST(req: Request) {
   const denied = denyForeignGuest(req, b.guestId);
   if (denied) return denied;
   const guestId = resolveGuestId(req, b.guestId);
-  if (!guestId) return fehler("Nicht angemeldet.", 401);
+  if (!guestId) return nichtAngemeldet();
 
   switch (b.action) {
     case "list":

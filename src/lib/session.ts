@@ -95,5 +95,13 @@ export function issueSession(res: NextResponse, guestId: string): { res: NextRes
 export function denyForeignGuest(req: Request, bodyGuestId: string | null | undefined): NextResponse | null {
   if (!(bodyGuestId ?? "").trim()) return null;
   if (resolveGuestId(req, bodyGuestId)) return null;
-  return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
+  return nichtAngemeldet();
+}
+
+/**
+ * 401 mit `code: "sitzung"`: Die App erkennt daran, dass ihre Sitzung fehlt (Cookie verloren,
+ * abgelaufen) und zeigt die Neuanmeldung, statt nur „Nicht angemeldet“ anzuzeigen.
+ */
+export function nichtAngemeldet(): NextResponse {
+  return NextResponse.json({ error: "Nicht angemeldet.", code: "sitzung" }, { status: 401 });
 }

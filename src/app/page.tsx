@@ -72,6 +72,18 @@ const FAV_KEY = "rezepte-verdicts-v1";
 const NAME_KEY = "rezepte-guest-name";
 const ID_KEY = "rezepte-guest-id";
 
+/**
+ * Sitzung verloren (29.11.2026): Antwortet der Server mit 401 und `code: "sitzung"`, fehlt dem
+ * Gerät das Sitzungs-Cookie (z. B. in der iPhone-App verloren, abgelaufen). Statt „Nicht
+ * angemeldet“ als Fehler zu zeigen, öffnet die App die Neuanmeldung; lokale Daten bleiben.
+ */
+const SITZUNG_WEG = "rezepte:sitzung-weg";
+function sitzungWeg(status: number, d: { code?: unknown } | null | undefined): boolean {
+  if (status !== 401 || d?.code !== "sitzung") return false;
+  try { window.dispatchEvent(new Event(SITZUNG_WEG)); } catch { /* ignore */ }
+  return true;
+}
+
 function loadVerdicts(): Record<string, Verdict> {
   if (typeof window === "undefined") return {};
   try { return JSON.parse(localStorage.getItem(FAV_KEY) || "{}"); } catch { return {}; }
@@ -1897,6 +1909,7 @@ function OwnRecipeSheet({ initial, guestId, guestName, onClose, onSaved }: {
         body: JSON.stringify({ action: "parse", guestId, text }),
       });
       const d = await res.json().catch(() => ({}));
+      if (sitzungWeg(res.status, d)) return;
       if (!res.ok || !d.vorschlag) { toast.error("Hat nicht geklappt", d.error ?? "Versuch's mit dem Rezepttext."); return; }
       const v = d.vorschlag as OwnVorschlag;
       applyVorschlag(v);
@@ -1936,6 +1949,7 @@ function OwnRecipeSheet({ initial, guestId, guestName, onClose, onSaved }: {
     try {
       const res = await fetch("/api/eigene", { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
+      if (sitzungWeg(res.status, d)) return;
       if (!res.ok || !d.rezept) { toast.error("Hat nicht geklappt", d.error ?? "Versuch's gleich nochmal."); return; }
       haptic("success");
       toast.success(editing ? "Gespeichert" : "Rezept angelegt");
@@ -2121,8 +2135,8 @@ function OwnRecipeSheet({ initial, guestId, guestName, onClose, onSaved }: {
 // onDone bekommt Name, guestId und — falls vorhanden — die Server-Bewertungen,
 // damit der Stand auf jedem Gerät hergestellt wird.
 
-function AuthGate({ onDone }: { onDone: (name: string, id: string, verdicts?: Record<string, Verdict>) => void }) {
-  const [mode, setMode] = useState<"register" | "login">("register");
+function AuthGate({ onDone, hinweis }: { onDone: (name: string, id: string, verdicts?: Record<string, Verdict>) => void; hinweis?: string }) {
+  const [mode, setMode] = useState<"register" | "login">(hinweis ? "login" : "register");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -2161,7 +2175,9 @@ function AuthGate({ onDone }: { onDone: (name: string, id: string, verdicts?: Re
         <div className="text-5xl mb-4">🍽️</div>
         <h1 className="text-[1.7rem] font-extrabold text-text-primary tracking-tight leading-tight">Wisch dich satt</h1>
         <p className="text-sm text-text-secondary mt-2 mb-5 leading-relaxed">
-          {isRegister
+          {hinweis
+            ? hinweis
+            : isRegister
             ? "Erstell dir einen Account — dann findest du deine Sachen auf jedem Gerät wieder."
             : "Willkommen zurück! Melde dich an."}
         </p>
@@ -3398,7 +3414,7 @@ export default function RezeptePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ guestId, name: guestName }),
       }))
-      .then((r) => r.json())
+      .then((r) => r.json().then((d) => { sitzungWeg(r.status, d); return d; }))
       .then((d) => {
         if (d.ratings) { setRatings(d.ratings); replaceRatings(d.ratings); }
         if (Array.isArray(d.dislikes)) { setDislikes(d.dislikes); replaceDislikes(d.dislikes); }
@@ -3454,7 +3470,7 @@ export default function RezeptePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "list", guestId }),
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => r.json().catch(() => null).then((d) => (r.ok ? d : (sitzungWeg(r.status, d), null))))
       .then((d) => {
         if (!d || !Array.isArray(d.eigene)) return;
         const next = d.eigene as Recipe[];
@@ -3481,8 +3497,9 @@ export default function RezeptePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "hide", guestId, slug: r.slug }),
     })
-      .then((res) => res.json().then((d) => ({ ok: res.ok, d })))
-      .then(({ ok, d }) => {
+      .then((res) => res.json().then((d) => ({ ok: res.ok, d, status: res.status })))
+      .then(({ ok, d, status }) => {
+        if (sitzungWeg(status, d)) return;
         if (!ok) { toast.error("Hat nicht geklappt", d.error ?? "Versuch's gleich nochmal."); return; }
         setOwnRecipes((prev) => prev.filter((x) => x.slug !== r.slug));
         setDetail(null);
@@ -3532,6 +3549,14 @@ export default function RezeptePage() {
   }, [hydrated, guestId, guestName, toast]);
 
   // Abmelden: lokale Identität + Cache löschen → Auth-Gate erscheint wieder.
+  // Sitzung verloren (Server meldet code "sitzung"): Neuanmeldung zeigen statt Fehlermeldung
+  const [reauth, setReauth] = useState(false);
+  useEffect(() => {
+    const an = () => setReauth(true);
+    window.addEventListener(SITZUNG_WEG, an);
+    return () => window.removeEventListener(SITZUNG_WEG, an);
+  }, []);
+
   const logout = useCallback(() => {
     fetch("/api/session", { method: "DELETE" }).catch(() => { /* offline egal */ });
     try { localStorage.removeItem(NAME_KEY); localStorage.removeItem(ID_KEY); localStorage.removeItem(FAV_KEY); localStorage.removeItem(RATE_KEY); localStorage.removeItem(DISLIKE_KEY); localStorage.removeItem(DAYS_KEY); } catch { /* ignore */ }
@@ -3907,6 +3932,13 @@ export default function RezeptePage() {
       setGuestName(n); setGuestId(id);
       if (v) { setVerdicts(v); replaceVerdicts(v); }
     }} />
+  );
+  // Sitzung verloren: einmal neu anmelden. Lokale Bewertungen bleiben, /api/me gleicht danach ab.
+  if (reauth) return (
+    <AuthGate
+      hinweis="Deine Anmeldung ist abgelaufen. Melde dich einmal neu an, deine Rezepte und Bewertungen bleiben."
+      onDone={(n, id) => { setReauth(false); setGuestName(n); setGuestId(id); }}
+    />
   );
 
   // Raster und Profil scrollen über die volle Höhe: oben läuft der Inhalt hinter die

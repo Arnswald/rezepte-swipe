@@ -10,7 +10,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { attachSession, clearSession, resolveGuestId, sessionGuest, migrationAllowed, createMigrationSession } from "@/lib/session";
+import { attachSession, clearSession, nichtAngemeldet, resolveGuestId, sessionGuest, migrationAllowed, createMigrationSession } from "@/lib/session";
 import { blocked, fail, succeed, LIMITS } from "@/lib/guard";
 import { ensureGuest, deleteOwnAccount, hasAccount, checkPasswordForGuest, getVerdictsForGuest, getRatingsForGuest, getDislikes, getCookEventsForGuest, getConnections, getSwipeDaysForGuest, swipeWindow } from "@/lib/db";
 
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     const b = (await req.json().catch(() => ({}))) as { guestId?: string; name?: string };
     const guestId = resolveGuestId(req, b.guestId);
     const name = (b.name ?? "").trim().slice(0, 80);
-    if (!guestId) return NextResponse.json({ error: b.guestId ? "Nicht angemeldet." : "guestId fehlt" }, { status: b.guestId ? 401 : 400 });
+    if (!guestId) return b.guestId ? nichtAngemeldet() : NextResponse.json({ error: "guestId fehlt" }, { status: 400 });
     const guest = ensureGuest(guestId, name || "Gast", new Date().toISOString());
     const win = swipeWindow();
     // Sanfte Migration: Gerät ohne Sitzung (nur guestId) bekommt jetzt ein Token.
