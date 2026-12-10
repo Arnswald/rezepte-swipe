@@ -34,6 +34,9 @@ services:
       - ADMIN_PIN=${ADMIN_PIN:-}
       # Optional (Phase 3): Vorschläge zusätzlich an n8n → Telegram/Obsidian
       - N8N_SUGGEST_WEBHOOK=${N8N_SUGGEST_WEBHOOK:-}
+      - N8N_LINK_WEBHOOK=${N8N_LINK_WEBHOOK:-}
+      # Geheimer Kopf für die n8n-Webhooks (Wert in Portainer setzen)
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
 
 volumes:
   rezepte-data:

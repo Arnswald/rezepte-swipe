@@ -226,7 +226,10 @@ export async function POST(req: Request) {
       try {
         const hook = await fetch(env.N8N_LINK_WEBHOOK, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(env.N8N_WEBHOOK_SECRET ? { "X-Rezepte-Token": env.N8N_WEBHOOK_SECRET } : {}),
+          },
           body: JSON.stringify({ type: "recipe-link", url, name, submittedBy, submittedAt: nowIso, einreichung, guestId }),
         });
         forwarded = hook.ok;

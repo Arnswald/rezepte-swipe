@@ -14,6 +14,8 @@ export const env = {
   N8N_SUGGEST_WEBHOOK: process.env.N8N_SUGGEST_WEBHOOK,
   /** Optional: Link im „Quelle"-Feld → an die Scraping-Automation (WF10b) posten */
   N8N_LINK_WEBHOOK: process.env.N8N_LINK_WEBHOOK,
+  /** Optional: geheimer Kopf X-Rezepte-Token für die n8n-Webhooks (nur gesendet, wenn gesetzt) */
+  N8N_WEBHOOK_SECRET: process.env.N8N_WEBHOOK_SECRET,
   /** PIN für die Admin-Statistik (/admin). Ohne PIN ist die Admin-Seite gesperrt. */
   ADMIN_PIN: process.env.ADMIN_PIN,
   /** Schlüssel für Maschinen (n8n, Mac-Runner): Header x-server-key. Ohne Schlüssel sind diese Wege zu. */
