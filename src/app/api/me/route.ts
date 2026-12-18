@@ -57,7 +57,7 @@ export async function DELETE(req: Request) {
     if (b.confirm !== true) return NextResponse.json({ error: "Bitte das Löschen bestätigen." }, { status: 400 });
     // Löschen nur mit gültigem Token, nie über die guestId im Body.
     const guestId = sessionGuest(req);
-    if (!guestId) return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
+    if (!guestId) return nichtAngemeldet();
     if (hasAccount(guestId)) {
       const stop = blocked(req, LIMITS.login);
       if (stop) return stop;

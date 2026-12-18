@@ -31,6 +31,12 @@ export interface VerdictRow {
 // geöffnet, gäbe es „database is locked". Deshalb strikt lazy.
 const globalForDb = globalThis as unknown as { rezepteDb?: Database.Database };
 
+/** Verbindung schließen (Tests: Neustart nachstellen; der nächste Aufruf öffnet die Datei neu). */
+export function closeDb(): void {
+  globalForDb.rezepteDb?.close();
+  globalForDb.rezepteDb = undefined;
+}
+
 function getDb(): Database.Database {
   if (globalForDb.rezepteDb) return globalForDb.rezepteDb;
   const dir = env.DATA_DIR;

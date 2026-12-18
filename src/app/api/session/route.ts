@@ -5,12 +5,12 @@
 
 import { NextResponse } from "next/server";
 import { deleteSession } from "@/lib/db";
-import { tokenFromRequest, clearSession } from "@/lib/session";
+import { tokensFromRequest, clearSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function DELETE(req: Request) {
-  const t = tokenFromRequest(req);
-  if (t) deleteSession(t);
+  // Cookie und Bearer (App-Speicher) beenden
+  for (const t of tokensFromRequest(req)) deleteSession(t);
   return clearSession(NextResponse.json({ ok: true }));
 }

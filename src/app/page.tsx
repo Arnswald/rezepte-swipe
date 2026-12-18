@@ -27,6 +27,7 @@ import { AnimatedInput } from "@/components/ui/AnimatedInput";
 import { useToast } from "@/components/ui/Toast";
 import { dayKey, shiftDay, showYesterday } from "@/lib/day";
 import { haptic, keepScreenAwake, nativeShare } from "@/lib/native";
+import { SITZUNG_WEG, clearToken } from "@/lib/sitzungClient";
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -76,8 +77,8 @@ const ID_KEY = "rezepte-guest-id";
  * Sitzung verloren (29.11.2026): Antwortet der Server mit 401 und `code: "sitzung"`, fehlt dem
  * Gerät das Sitzungs-Cookie (z. B. in der iPhone-App verloren, abgelaufen). Statt „Nicht
  * angemeldet“ als Fehler zu zeigen, öffnet die App die Neuanmeldung; lokale Daten bleiben.
+ * Seit 18.12.2026 meldet das zusätzlich der zentrale Fetch (src/lib/sitzungClient.ts) für jeden Weg.
  */
-const SITZUNG_WEG = "rezepte:sitzung-weg";
 function sitzungWeg(status: number, d: { code?: unknown } | null | undefined): boolean {
   if (status !== 401 || d?.code !== "sitzung") return false;
   try { window.dispatchEvent(new Event(SITZUNG_WEG)); } catch { /* ignore */ }
@@ -2524,6 +2525,7 @@ function DeleteAccount({ guestId, onDeleted }: { guestId: string; onDeleted: () 
         body: JSON.stringify({ guestId, password, confirm: true }),
       });
       const d = await res.json().catch(() => ({}));
+      if (sitzungWeg(res.status, d)) return;
       if (!res.ok) { setErr((d.error as string) ?? "Hat nicht geklappt."); return; }
       onDeleted();
     } catch {
@@ -3558,7 +3560,8 @@ export default function RezeptePage() {
   }, []);
 
   const logout = useCallback(() => {
-    fetch("/api/session", { method: "DELETE" }).catch(() => { /* offline egal */ });
+    // erst abmelden (mit Bearer), dann das gemerkte Token entfernen
+    fetch("/api/session", { method: "DELETE" }).catch(() => { /* offline egal */ }).finally(clearToken);
     try { localStorage.removeItem(NAME_KEY); localStorage.removeItem(ID_KEY); localStorage.removeItem(FAV_KEY); localStorage.removeItem(RATE_KEY); localStorage.removeItem(DISLIKE_KEY); localStorage.removeItem(DAYS_KEY); } catch { /* ignore */ }
     dayStoreRef.current = EMPTY_DAYS; setDayStore(EMPTY_DAYS);
     startedRef.current = false; touchedRef.current.clear(); savedDeckPos.current = null; setDeckList([]);

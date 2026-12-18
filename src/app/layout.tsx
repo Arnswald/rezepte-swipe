@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Outfit } from "next/font/google";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToastProvider } from "@/components/ui/Toast";
+import { SitzungEinrichten } from "@/components/SitzungEinrichten";
 import { env } from "@/lib/env";
 import "./globals.css";
 
@@ -73,6 +74,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: STANDALONE_SCRIPT }} />
       </head>
       <body className="min-h-full overflow-x-hidden">
+        <SitzungEinrichten />
         <ThemeProvider>
           <ToastProvider>{children}</ToastProvider>
         </ThemeProvider>
